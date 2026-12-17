@@ -93,6 +93,12 @@
   .tab.active.done{background:var(--done);border-color:var(--done);}
   .tab.active.done .tname,.tab.active.done .tcount{color:#fff;}
   .tab.active.done .tcount{background:rgba(255,255,255,.25);}
+  .tab.remaining{border-style:dashed;}
+  .tab.remaining.active{border-style:solid;}
+  .tab-sep{flex:0 0 1px;background:var(--line);margin:4px 2px;}
+
+  .empty{text-align:center;padding:48px 16px;color:var(--muted);font-size:15px;line-height:1.5;}
+  .empty .big{font-size:40px;margin-bottom:8px;}
 
   /* ---------- Content ---------- */
   main{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px 14px calc(28px + var(--safe-bottom));}
@@ -314,8 +320,20 @@ function overallProgress(){
 const tabsEl = document.getElementById("tabs");
 const mainEl = document.getElementById("main");
 
+const REMAINING="__remaining";
+function remainingCount(){ const o=overallProgress(); return o.total-o.done; }
+function leftText(n){ return n===0?"Nothing left":`${n} item${n===1?"":"s"} still unchecked`; }
+
 function renderTabs(){
   tabsEl.innerHTML="";
+  const left=remainingCount();
+  const rb=document.createElement("button");
+  rb.className="tab remaining"+(activeSection===REMAINING?" active":"")+(left===0?" done":"");
+  rb.innerHTML=`<span class="tname">Left to pack</span><span class="tcount">${left}</span>`;
+  rb.onclick=()=>{ activeSection=REMAINING; renderTabs(); renderMain(true); scrollActiveTabIntoView(); };
+  tabsEl.appendChild(rb);
+  const sep=document.createElement("span"); sep.className="tab-sep"; tabsEl.appendChild(sep);
+
   visibleSections().forEach(sec=>{
     const p=sectionProgress(sec);
     const b=document.createElement("button");
@@ -338,11 +356,48 @@ function itemLi(id,label){
   const li=document.createElement("li");
   li.className="item"+(checked[id]?" checked":"");
   li.innerHTML=`<span class="box"><svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg></span><span class="label">${label}</span>`;
-  li.onclick=()=>{ checked[id]=!checked[id]; if(!checked[id])delete checked[id]; save(); li.classList.toggle("checked"); updateHeader(); renderTabs(); };
+  li.onclick=()=>{ checked[id]=!checked[id]; if(!checked[id])delete checked[id]; save(); li.classList.toggle("checked"); updateHeader(); renderTabs();
+    const ls=document.getElementById("leftSub"); if(ls) ls.textContent=leftText(remainingCount()); };
   return li;
 }
 
+function renderRemaining(){
+  const left=remainingCount();
+  const head=document.createElement("div");
+  head.className="sec-head";
+  head.innerHTML=`<div><div class="sec-title">Left to pack</div><div class="sec-sub" id="leftSub">${leftText(left)}</div></div>`;
+  mainEl.appendChild(head);
+
+  if(left===0){
+    const e=document.createElement("div");e.className="empty";
+    e.innerHTML=`<div class="big">🎉</div>Everything is packed.`;
+    mainEl.appendChild(e);
+    return;
+  }
+  // Items stay in place (struck through) when tapped so a mis-tap is easy to undo;
+  // they drop off the next time this view is opened.
+  visibleSections().forEach(sec=>{
+    const rows=[];
+    const addItems=()=>(sec.items||[]).forEach((t,i)=>rows.push([sec.id+"-i"+i,t,null]));
+    const addGroups=()=>(sec.groups||[]).forEach((g,gi)=>g.items.forEach((t,i)=>rows.push([sec.id+"-g"+gi+"-"+i,t,g.label])));
+    if(sec.groupsFirst){ addGroups(); addItems(); } else { addItems(); addGroups(); }
+    const open=rows.filter(r=>!checked[r[0]]);
+    if(!open.length) return;
+    const gl=document.createElement("div");gl.className="group-label";gl.textContent=sec.name;
+    mainEl.appendChild(gl);
+    const ul=document.createElement("ul");ul.className="items";
+    open.forEach(([id,t,g])=>ul.appendChild(itemLi(id,g?`${t} <span class="sec-sub">· ${g}</span>`:t)));
+    mainEl.appendChild(ul);
+  });
+}
+
 function renderMain(animate){
+  if(activeSection===REMAINING){
+    mainEl.innerHTML="";
+    if(animate){ mainEl.classList.remove("switching"); void mainEl.offsetWidth; mainEl.classList.add("switching"); }
+    renderRemaining();
+    return;
+  }
   const sec=DATA.find(s=>s.id===activeSection);
   const p=sectionProgress(sec);
   mainEl.innerHTML="";
@@ -433,7 +488,7 @@ function buildSetupRows(){
 function openSetup(){ buildSetupRows(); setupScrim.classList.add("open"); setupEl.classList.add("open"); }
 function closeSetup(){
   setupScrim.classList.remove("open"); setupEl.classList.remove("open");
-  if(!isVisible(DATA.find(s=>s.id===activeSection))){ const v=visibleSections()[0]; activeSection=v?v.id:null; }
+  if(activeSection!==REMAINING && !isVisible(DATA.find(s=>s.id===activeSection))){ const v=visibleSections()[0]; activeSection=v?v.id:null; }
   renderTabs(); renderMain(false); updateHeader();
 }
 setupScrim.onclick=closeSetup;
